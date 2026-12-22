@@ -1625,7 +1625,7 @@
         </div>
       </section>
     </div>
-    <footer class="footnote">四季挥羽 · v3.2.1</footer>
+    <footer class="footnote">四季挥羽 · v3.2.2</footer>
   </main>
   <span id="backupStatus" hidden></span>
   <nav class="bottom-nav" aria-label="页面导航">
@@ -7152,8 +7152,7 @@ return { createStadium };
     await verifySession("admin");
     let approved, newApproved = false;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const revision = await readBranchTip(archiveBranch);
-      const current = await readDatasetState("real", revision);
+      const current = await readDatasetState("real", archiveBranch);
       const existing = current.value.records.filter(item => item.date === record.date);
       const fingerprint = JSON.stringify(existing);
       if (!existing.length && !newApproved) {
@@ -7169,7 +7168,7 @@ return { createStadium };
       const records = current.value.records.filter(item => item.date !== record.date).concat(record);
       const state = newDatasetState("real", records, current.value.players);
       try {
-        const sha = await persistDatasetState(state, current.sha, "四季挥羽 · " + record.date + " · 费用归档");
+        const sha = await persistDatasetState(state, current.sha, "四季挥羽 · " + record.date + " · 费用归档", current);
         applyDatasetState(state, sha, "");
         return true;
       } catch (error) { if (error.status !== 409 || attempt === 2) throw error; }
@@ -8956,6 +8955,7 @@ return { createStadium };
   }
 
   function describeCloudError(error) {
+    if (error.status === 502 || error.status === 504) return "云端连接超时，请保留本页输入。若提示待核对，请先核对保存结果。";
     if (error.status === 409) return "数据已被其他设备更新，请刷新后重试。";
     if (error.rateLimited || error.status === 429) return "云端 访问频率受限，请稍后重试。";
     if (error.status === 401 || error.status === 403) return "会话已过期或权限不足，请重新登录。";
@@ -11914,7 +11914,7 @@ return { createStadium };
     try { result = await task(); }
     catch (error) { context.error = thrown = error; }
     while (context.children.size) await Promise.allSettled([...context.children]);
-    if (context.spec.kind !== "login") await drainCloudJobs(context);
+    if (!["login","archive"].includes(context.spec.kind)) await drainCloudJobs(context);
     while (context.children.size) await Promise.allSettled([...context.children]);
     context.executing = false;
     const unresolved = cloudPendingWrites.some(ticket => context.ticketIds.has(ticket.id));
@@ -12127,7 +12127,7 @@ return { createStadium };
     saveCloudPending();
   }
 
-  const auditVersion = "3.2.1";
+  const auditVersion = "3.2.2";
   const auditQueueKey = settingsKey + "_audit_pending_v1";
   const auditDeviceKey = settingsKey + "_audit_device_v1";
   const auditDirectory = "/contents/badminton-audit/v1/";
@@ -12331,9 +12331,15 @@ return { createStadium };
         throw error;
       } finally {
         activeAuditOperation = null;
-        const synced = await flushAuditLog();
-        cloudAuditOutcome(operation, synced);
-        if (!synced && operation.changed) toast("数据已保存，日志待同步");
+        if (module === "archive") {
+          // The state write already persists the audit event. Move it to the monthly file on refresh.
+          if (operation.changed || auditLocalPending.length) scheduleCloudMaintenance();
+          cloudAuditOutcome(operation, true);
+        } else {
+          const synced = await flushAuditLog();
+          cloudAuditOutcome(operation, synced);
+          if (!synced && operation.changed) toast("数据已保存，日志待同步");
+        }
       }
     });
     auditActionTail = run.catch(() => {});
@@ -12356,9 +12362,9 @@ return { createStadium };
     auditQueue([event]);
   }
 
-  async function auditPersistState(state, sha, message) {
+  async function auditPersistState(state, sha, message, confirmedState) {
     const operation = activeAuditOperation;
-    const current = await readDatasetState("real", await readBranchTip(archiveBranch));
+    const current = confirmedState ?? await readDatasetState("real", archiveBranch);
     const before = current.value;
     if (current.sha !== sha) {
       const conflict = new Error("数据已被其他设备更新，请刷新后重试。"); conflict.status = 409;
