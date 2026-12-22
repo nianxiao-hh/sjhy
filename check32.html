@@ -8855,12 +8855,13 @@ return { createStadium };
       throw error;
     }
     const url = new URL(giteeRepository + path);
+    if(method==="DELETE") url.searchParams.set("action","remove");
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       const response = await fetch(url, {
-        method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
+        method:method==="DELETE"?"POST":method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
         headers:{Authorization:"Bearer "+webSession,...(fields?{"Content-Type":"application/json"}:{})},body:fields?JSON.stringify(fields):undefined
       });
       if (!response.ok) {
