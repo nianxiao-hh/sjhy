@@ -1625,7 +1625,7 @@
         </div>
       </section>
     </div>
-    <footer class="footnote">四季挥羽 · v3.2</footer>
+    <footer class="footnote">四季挥羽 · v3.2.1</footer>
   </main>
   <span id="backupStatus" hidden></span>
   <nav class="bottom-nav" aria-label="页面导航">
@@ -6949,15 +6949,16 @@ return { createStadium };
 
   async function service(path, body, token=webSession) {
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),30000);
+    const timer=setTimeout(()=>controller.abort(),path==="/login"?15000:30000);
     let response;
     try {
       response=await fetch(giteeRepository+path,{method:body?"POST":"GET",credentials:"omit",redirect:"error",cache:"no-store",
         headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body?{"Content-Type":path==="/login"?"text/plain;charset=UTF-8":"application/json"}:{})},
         body:body?JSON.stringify(body):undefined,signal:controller.signal});
+      if (response.ok) return await response.json();
     } catch(error) {
       if (controller.signal.aborted) throw new Error("连接云端超时，请检查网络后重试。");
-      throw new Error("浏览器未能连接数据服务，请切换 Wi-Fi 或移动网络后重试。");
+      throw new Error("未能连接登录服务，请稍后重试或使用备用入口。");
     } finally { clearTimeout(timer); }
     if (!response.ok) throw new Error(response.status===401?(path==="/login"?"用户或密码不正确。":"登录已失效，请重新登录。"):
       response.status===429?"登录尝试过于频繁，请稍后重试。":"数据服务返回 HTTP "+response.status+"，请稍后重试。");
@@ -7019,8 +7020,10 @@ return { createStadium };
     $("loginSubmit").disabled = true;
     try {
       const auth=await service("/login",{role,password},"");
-      if (webSession) await service("/logout",{}).catch(()=>{});
+      if (webSession) void service("/logout",{},webSession).catch(()=>{});
       webSession=auth.token;
+      $("cloudWaitTitle").textContent="登录成功";
+      cloudPhase("正在读取打球记录…");
       await enterRole(auth.role);
       if (cloudUI.context) cloudUI.context.authenticated = true;
       $("loginDialog").close();
@@ -8858,7 +8861,7 @@ return { createStadium };
     if(method==="DELETE") url.searchParams.set("action","remove");
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 60000);
+    const timeout = setTimeout(() => controller.abort(), cloudUI.context?.spec.kind === "login" ? 18000 : 60000);
     try {
       const response = await fetch(url, {
         method:method==="DELETE"?"POST":method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
@@ -8934,6 +8937,19 @@ return { createStadium };
   }
 
   async function pullCloudHistory() {
+    if (cloudUI.context?.spec.kind === "login") {
+      const readMain = () => optionalCloudFile("/contents/badminton-data/v2/real/state.json", "master");
+      let file;
+      try { file=await readMain(); }
+      catch (error) {
+        if (!["AbortError","TypeError"].includes(error.name) && ![502,503,504].includes(error.status)) throw error;
+        cloudPhase("登录成功，正在重试读取打球记录…");
+        file=await readMain();
+      }
+      if (!file) throw new Error("未找到云端归档，请联系管理员。");
+      applyDatasetState(validateState(file.value, activeDataset), file.sha, "");
+      return;
+    }
     const revision = await readBranchTip(archiveBranch);
     const current = await readDatasetState(activeDataset, revision);
     applyDatasetState(current.value, current.sha || revision, revision);
@@ -11898,7 +11914,7 @@ return { createStadium };
     try { result = await task(); }
     catch (error) { context.error = thrown = error; }
     while (context.children.size) await Promise.allSettled([...context.children]);
-    await drainCloudJobs(context);
+    if (context.spec.kind !== "login") await drainCloudJobs(context);
     while (context.children.size) await Promise.allSettled([...context.children]);
     context.executing = false;
     const unresolved = cloudPendingWrites.some(ticket => context.ticketIds.has(ticket.id));
@@ -11909,9 +11925,11 @@ return { createStadium };
       cloudButton("稍后", () => closeCloudWait(context));
       cloudButton("刷新数据", () => { closeCloudWait(context); void synchronizeCloud(true); }, "btn-primary");
     } else if (context.error) {
-      const detail = ["login", "password"].includes(context.spec.kind) ? "请关闭提示后重新输入密码。" : "当前输入和上次读取的数据已保留。";
+      const alternate=context.spec.kind==="login" && location.hostname==="nianxiao-hh.github.io" && /连接|超时/.test(context.error.message);
+      const detail=alternate?"备用入口与数据服务使用同一域名，打开后请重新登录。":context.spec.kind==="login"?"请关闭提示后重试。":"当前输入和上次读取的数据已保留。";
       showCloudMode(context, "failed", "操作未完成", describeCloudError(context.error), detail);
       cloudButton("关闭", () => closeCloudWait(context));
+      if (alternate) cloudButton("备用入口",()=>location.assign("https://sjhy-mobile-check.netlify.app/app/"),"btn-primary");
       if (context.spec.retry && !context.writeStarted) cloudButton("重试", () => {
         closeCloudWait(context); void Promise.resolve().then(context.spec.retry).catch(() => {});
       }, "btn-primary");
@@ -12109,7 +12127,7 @@ return { createStadium };
     saveCloudPending();
   }
 
-  const auditVersion = "3.2";
+  const auditVersion = "3.2.1";
   const auditQueueKey = settingsKey + "_audit_pending_v1";
   const auditDeviceKey = settingsKey + "_audit_device_v1";
   const auditDirectory = "/contents/badminton-audit/v1/";
