@@ -1625,7 +1625,7 @@
         </div>
       </section>
     </div>
-    <footer class="footnote">四季挥羽 · v3.0.1</footer>
+    <footer class="footnote">四季挥羽 · v3.2</footer>
   </main>
   <span id="backupStatus" hidden></span>
   <nav class="bottom-nav" aria-label="页面导航">
@@ -6905,7 +6905,7 @@ return { createStadium };
   const courtNumbers = Array.from({ length: 15 }, (_, i) => i + 1);
   const minutes = Array.from({ length: 60 }, (_, i) => i);
   const defaults = { beforeRate: 30, afterRate: 20, boundary: "21:00", people: "", airConditioningRate: 10, airConditioningHours: "", airConditioningStart: "", airConditioningEnd: "" };
-  const settingsKey = "sjhy_web3";
+  const settingsKey = "sjhy_netlify32";
   const pad = value => String(value).padStart(2, "0");
   const money = cents => cents === null || cents === undefined ? "—" : "¥ " + (cents / 100).toFixed(2);
   let nextId = 1;
@@ -6915,7 +6915,7 @@ return { createStadium };
   const confirmedRosterKey = settingsKey + "_confirmed_roster";
   const rosterAliasesKey = settingsKey + "_roster_aliases";
   const historyKey = settingsKey + "_history";
-  const giteeRepository = "https://sjhy-sync.nianxiao0807116159.chatgpt.site";
+  const giteeRepository = "https://sjhy-mobile-check.netlify.app/api/v3";
   const activeDataset = "real";
   const archiveDirectory = "badminton-data/v2/real";
   const cloudCacheKey = settingsKey + "_cloud_v2_real";
@@ -8855,12 +8855,13 @@ return { createStadium };
       throw error;
     }
     const url = new URL(giteeRepository + path);
+    if(method==="DELETE") url.searchParams.set("action","remove");
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       const response = await fetch(url, {
-        method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
+        method:method==="DELETE"?"POST":method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
         headers:{Authorization:"Bearer "+webSession,...(fields?{"Content-Type":"application/json"}:{})},body:fields?JSON.stringify(fields):undefined
       });
       if (!response.ok) {
@@ -12108,7 +12109,7 @@ return { createStadium };
     saveCloudPending();
   }
 
-  const auditVersion = "3.0";
+  const auditVersion = "3.2";
   const auditQueueKey = settingsKey + "_audit_pending_v1";
   const auditDeviceKey = settingsKey + "_audit_device_v1";
   const auditDirectory = "/contents/badminton-audit/v1/";
