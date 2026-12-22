@@ -1625,7 +1625,7 @@
         </div>
       </section>
     </div>
-    <footer class="footnote">四季挥羽 · v3.2.2</footer>
+    <footer class="footnote">四季挥羽 · v3.2.3</footer>
   </main>
   <span id="backupStatus" hidden></span>
   <nav class="bottom-nav" aria-label="页面导航">
@@ -6922,6 +6922,23 @@ return { createStadium };
   const backupTasks = new Map();
   const archiveBranch = "master";
   let webSession = "";
+  const loginMarker = "sjhy32_active_browser";
+  const requestHeaders = id => ({"X-SJHY-Client":"web",...(id?{"X-SJHY-Session":id}:{})});
+  function rememberLogin(id) {
+    try { if(id) localStorage.setItem(loginMarker,id); else localStorage.removeItem(loginMarker); } catch {}
+  }
+  function storedLogin() {
+    try { return localStorage.getItem(loginMarker)||""; } catch { return ""; }
+  }
+  function clearPrivateView(){
+    for(const key of [browserSnapshotKey,browserViewCacheKey,cloudCacheKey,settingsKey+"_players_"+activeDataset,confirmedRosterKey,rosterAliasesKey]){
+      try {localStorage.removeItem(key);sessionStorage.removeItem(key);}catch{}
+    }
+    browserCachedYears=browserCachedPlayers=browserCachedAudit=undefined;
+    managedPlayers=[];cloudYears=new Map();history=[];lastCloudRead=0;
+    auditLogEvents=[];auditLoadedMonth="";$("managedBackup").replaceChildren();
+    $("rosterText").value="";localRosterAliases=[];invalidateTabViews();
+  }
 
   let currentRole = "guest";
   let sessionCredential = "";
@@ -6952,10 +6969,11 @@ return { createStadium };
     const timer=setTimeout(()=>controller.abort(),path==="/login"?15000:30000);
     let response;
     try {
-      response=await fetch(giteeRepository+path,{method:body?"POST":"GET",credentials:"omit",redirect:"error",cache:"no-store",
-        headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body?{"Content-Type":path==="/login"?"text/plain;charset=UTF-8":"application/json"}:{})},
+      response=await fetch(giteeRepository+path,{method:body?"POST":"GET",credentials:"include",redirect:"error",cache:"no-store",keepalive:path==="/logout",
+        headers:{...requestHeaders(token),...(body?{"Content-Type":path==="/login"?"text/plain;charset=UTF-8":"application/json"}:{})},
         body:body?JSON.stringify(body):undefined,signal:controller.signal});
       if (response.ok) return await response.json();
+      if(response.status===401 && path==="/session")return null;
     } catch(error) {
       if (controller.signal.aborted) throw new Error("连接云端超时，请检查网络后重试。");
       throw new Error("未能连接登录服务，请稍后重试或使用备用入口。");
@@ -6971,7 +6989,8 @@ return { createStadium };
 
   async function verifySession(role = "root") {
     requireRole(role);
-    if (!webSession || (await service("/session")).role!==currentRole) throw new Error("请重新登录。");
+    const verified=await service("/session");
+    if (!webSession || verified?.role!==currentRole || verified.sessionId!==webSession) throw new Error("请重新登录。");
   }
 
   function applyRole() {
@@ -6988,7 +7007,10 @@ return { createStadium };
 
   async function enterRole(role, hash = "") {
     if (archiveWriting || managerBusy) throw new Error("正在保存数据，请稍后切换用户。");
-    if (role === "guest") { const old=webSession;webSession="";clearBrowserSessionSnapshot();if(old)void service("/logout",{},old).catch(()=>{}); }
+    if (role === "guest") {
+      const old=webSession;webSession="";rememberLogin("");clearPrivateView();
+      if(old)void service("/logout",{},old).catch(()=>{});
+    }
     await cloudTask;
     currentRole = role;
     sessionCredential = hash;
@@ -7020,8 +7042,9 @@ return { createStadium };
     $("loginSubmit").disabled = true;
     try {
       const auth=await service("/login",{role,password},"");
-      if (webSession) void service("/logout",{},webSession).catch(()=>{});
-      webSession=auth.token;
+      if(!auth.sessionId)throw new Error("登录服务正在更新，请稍后重试。");
+      if(webSession)clearPrivateView();
+      webSession=auth.sessionId;rememberLogin(webSession);
       $("cloudWaitTitle").textContent="登录成功";
       cloudPhase("正在读取打球记录…");
       await enterRole(auth.role);
@@ -8863,8 +8886,8 @@ return { createStadium };
     const timeout = setTimeout(() => controller.abort(), cloudUI.context?.spec.kind === "login" ? 18000 : 60000);
     try {
       const response = await fetch(url, {
-        method:method==="DELETE"?"POST":method, signal: controller.signal, cache: "no-store", credentials: "omit", redirect: "error",
-        headers:{Authorization:"Bearer "+webSession,...(fields?{"Content-Type":"application/json"}:{})},body:fields?JSON.stringify(fields):undefined
+        method:method==="DELETE"?"POST":method, signal: controller.signal, cache: "no-store", credentials: "include", redirect: "error",
+        headers:{...requestHeaders(webSession),...(fields?{"Content-Type":"application/json"}:{})},body:fields?JSON.stringify(fields):undefined
       });
       if (!response.ok) {
         const error = new Error("云端 HTTP " + response.status);
@@ -12127,7 +12150,7 @@ return { createStadium };
     saveCloudPending();
   }
 
-  const auditVersion = "3.2.2";
+  const auditVersion = "3.2.3";
   const auditQueueKey = settingsKey + "_audit_pending_v1";
   const auditDeviceKey = settingsKey + "_audit_device_v1";
   const auditDirectory = "/contents/badminton-audit/v1/";
@@ -12714,8 +12737,8 @@ return { createStadium };
       const input = $(id);
       if (input) fields[id] = input.type === "checkbox" ? input.checked : input.value;
     }
-    const session = ["admin", "root"].includes(currentRole) && /^[a-f0-9]{64}$/.test(sessionCredentialFingerprint)
-      ? { role: currentRole, fingerprint: sessionCredentialFingerprint } : null;
+    if(webSession && storedLogin()!==webSession)return;
+    const session = webSession ? {role:currentRole, id:webSession} : null;
     const saved = {
       schema: 1, session, activeTab: tabs.find(tab => $(tab + "Tab").getAttribute("aria-selected") === "true") || "fees",
       fields, courts: readCourtDraft(), confirmedRoster: confirmedRoster ? {
@@ -12733,6 +12756,9 @@ return { createStadium };
       scrollY: window.scrollY
     };
     writeStored(browserSnapshotKey, saved);
+    if(webSession || !storedLogin()){
+      try { localStorage.setItem(browserSnapshotKey,JSON.stringify(saved)); } catch {}
+    }
     if (!backupPreview && browserCachedYears !== cloudYears) {
       if (writeStored(cloudCacheKey, { readAt: lastCloudRead, years: [...cloudYears] })) browserCachedYears = cloudYears;
     }
@@ -12856,7 +12882,7 @@ return { createStadium };
     for (const type of ["pagehide", "beforeunload"]) window.addEventListener(type, saveBrowserSnapshot);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveBrowserSnapshot(); });
     document.addEventListener("freeze", saveBrowserSnapshot);
-    saveBrowserSnapshot();
+    requestAnimationFrame(saveBrowserSnapshot);
   }
 
 
@@ -12962,7 +12988,50 @@ return { createStadium };
   loadSettings();
   calculate();
   updateCloudStatus();
-  installBrowserSnapshot();
+  async function resumeWebApp(){
+    const id=storedLogin();
+    let saved;
+    try { saved=JSON.parse(localStorage.getItem(browserSnapshotKey)); } catch {}
+    if(!id){
+      if(saved?.schema===1 && !saved.session)writeStored(browserSnapshotKey,saved);
+      if(readStored(browserSnapshotKey)?.session)clearPrivateView();
+      installBrowserSnapshot();return;
+    }
+    const panel=document.createElement("dialog");
+    panel.style.cssText="inset:0;margin:auto;width:min(300px,90vw);padding:20px;text-align:center";
+    panel.setAttribute("aria-label","恢复登录");
+    panel.textContent="正在恢复上次的页面…";
+    panel.oncancel=e=>e.preventDefault();document.body.append(panel);panel.showModal();
+    try{
+      const auth=await service("/session",null,id);
+      if(!auth||auth.sessionId!==id||storedLogin()!==id){
+        if(storedLogin()===id)rememberLogin("");
+        clearPrivateView();toast("会话已结束，请重新登录。");
+      }else{
+        webSession=id;currentRole=auth.role;applyRole();
+        if(saved?.session?.id===id && saved.session.role===auth.role)writeStored(browserSnapshotKey,saved);
+        if(!lastCloudRead || !history.length){
+          const file=await optionalCloudFile("/contents/badminton-data/v2/real/state.json","master");
+          if(!file)throw Error("暂无归档");
+          applyDatasetState(validateState(file.value,activeDataset),file.sha,"");
+        }
+      }
+    }catch(error){
+      panel.textContent="暂时无法恢复上次页面，已保留快照。";
+      const row=document.createElement("div");row.className="actions";
+      for(const [title,action] of [["重新连接",()=>location.reload()],["返回访客",()=>{rememberLogin("");clearPrivateView();location.reload()}]]){
+        const btn=document.createElement("button");btn.className="btn btn-light";btn.textContent=title;btn.onclick=action;row.append(btn);
+      }
+      panel.append(row);return;
+    }
+    panel.close();panel.remove();installBrowserSnapshot();
+  }
+  window.addEventListener("storage",event=>{
+    if(event.key===loginMarker && webSession && event.newValue!==webSession){
+      browserSnapshotReady=false;location.reload();
+    }
+  });
+  void resumeWebApp();
   $("refreshCloudStats").addEventListener("click", () => { void synchronizeCloud(true); });
 
   </script>
