@@ -1,4 +1,4 @@
-const cacheName='sjhy-shared-'+ '639badfb9c9c';
+const cacheName='sjhy-shared-'+ '5c6770ebe573';
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(cacheName);await c.add(new Request('./',{cache:'reload'}));await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith('sjhy-shared-')&&key!==cacheName)await caches.delete(key);
