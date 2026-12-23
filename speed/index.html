@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>四季挥羽 · 新加坡读写测速</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f5f1;color:#19352c;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:520px;margin:0 auto;padding:20px 14px 40px}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding:0 4px}header b{color:#145b43;letter-spacing:2px;font-size:17px}small{color:#65756c;font-size:12px}
+section{background:white;padding:17px;border-radius:18px;box-shadow:0 2px 9px #18322908;margin:12px 0}
+.hero{background:linear-gradient(120deg,#103d31,#186745);color:white}h1{font-size:23px;margin:0 0 5px}p{margin:5px 0}#status{color:#d2eadb;min-height:1.55em}
+.track{background:#ffffff30;height:5px;margin:16px 0 3px;border-radius:4px;overflow:hidden}#bar{width:0;background:#aaefb2;height:100%;transition:width .3s}
+table{width:100%;border-collapse:collapse;text-align:right;table-layout:fixed}th,td{padding:11px 1px;border-bottom:1px solid #e7eeea}th{font-size:13px;font-weight:500;color:#5b6f65}td{font-weight:650;font-size:15px}td:first-child,th:first-child{text-align:left;font-size:13px;font-weight:500;width:31%}td.ok{color:#13734c}.bad{color:#b03d2c}td:last-child{padding-right:3px}
+aside{color:#61726a;font-size:12px;margin-top:12px}nav{display:flex;gap:9px}button{flex:1;cursor:pointer;border:none;border-radius:11px;font:600 15px system-ui;padding:12px 5px;background:#15593e;color:white}button+button{background:#dae9df;color:#17503b}button:disabled{opacity:.55}summary{cursor:pointer;font-weight:600}pre,textarea{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 system-ui;color:#465f54}textarea{width:100%;height:180px}footer{color:#62776c;font-size:13px;padding:4px}
+</style></head>
+<body><main>
+<header><b>四季挥羽</b><small>Supabase · 新加坡</small></header>
+<section class="hero" aria-live="polite"><h1 id="title">正在连接</h1><p id="status">请保持页面在前台</p><div class="track"><div id="bar"></div></div></section>
+<section><table><thead><tr><th>耗时 · 毫秒</th><th>数据库接口</th><th>云函数</th></tr></thead><tbody id="rows"></tbody></table>
+<aside>首请求包含建立连接和跨域检查。读写各测 3 次，显示成功请求的中位数。云函数耗时包含访问数据库的时间。</aside>
+<p id="warning" class="bad" role="status"></p></section>
+<nav><button id="again" disabled>重新测试</button><button id="copy" disabled>复制结果</button></nav>
+<textarea hidden readonly id="raw"></textarea>
+<section><details><summary>每轮测试详情</summary><pre id="log"></pre></details></section>
+<footer>只使用 4 KB 随机测试数据，每轮回读校验后清理。无需登录，不访问正式数据。切换 Wi-Fi 或手机流量后可重新测试。</footer>
+</main>
+<script>
+const root='https://fmdqpmzesqqlqnnkdndm.supabase.co',key='sb_publishable_y75wHVbPlcK5aRKEh7gspg_8ni_I0QO';
+const $=id=>document.getElementById(id);
+const lanes=['数据库接口','云函数'],paths=['/rest/v1/rpc/sjhy_probe_v1','/functions/v1/sjhy-speed'];
+const labels=['首请求','写入','读取','回读一致','清理成功'];
+const median=values=>{const a=values.slice().sort((a,b)=>a-b);return a.length?Math.round((a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2):'—'};
+let report='',turns=0,results,notes,hidden;
+function uuid(){
+ const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;
+ return Array.from(b,(v,i)=>([4,6,8,10].includes(i)?'-':'')+v.toString(16).padStart(2,'0')).join('');
+}
+function display(){
+ $('rows').replaceChildren();
+ labels.forEach((label,i)=>{
+  const row=$('rows').insertRow();row.insertCell().textContent=label;
+  results.forEach(r=>{const td=row.insertCell();td.textContent=i===0?r.ping:i===1?median(r.write):i===2?median(r.read):i===3?r.good+' / 3':r.clean+' / 3';
+    td.className=td.textContent==='失败'?'bad':i>=3&&td.textContent==='3 / 3'?'ok':'';});
+ });
+ $('bar').style.width=turns/8*100+'%';
+ $('log').textContent=notes.join('\n');
+}
+async function request(i,op,run_id,sample=null){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),15000),start=performance.now();
+ try{
+  const r=await fetch(root+paths[i],{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({op,run_id,sample}),credentials:'omit',cache:'no-store',redirect:'error',signal:c.signal});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();
+  if(!d.ok||(op!=='ping'&&(d.op!==op||d.run!==run_id)))throw Error('返回内容异常');
+  return {d,ms:Math.round(performance.now()-start)};
+ }catch(e){throw Error(c.signal.aborted?'超时 15 秒':e instanceof TypeError?'网络连接失败':e.message)}
+ finally{clearTimeout(t)}
+}
+async function lane(i){
+ const r=results[i],label=lanes[i];
+ try{
+  const p=await request(i,'ping',uuid());r.ping=p.ms;r.edge=p.d.edge||'';notes.push(label+' 首请求 '+p.ms+' ms');
+ }catch(e){r.ping='失败';r.error=e.message;notes.push(label+' 首请求 '+e.message)}
+ turns++;display();$('title').textContent='正在读写测试';
+ for(let n=1;n<=3;n++){
+  const id=uuid(),payload=id.replace(/-/g,'').repeat(128);
+  const line=[label+' '+n+'/3'];let stage='写入';
+  try{
+   const write=await request(i,'write',id,payload);r.write.push(write.ms);line.push('写 '+write.ms);
+   stage='读取';const read=await request(i,'read',id);
+   if(read.d.sample!==payload)throw Error('数据校验失败');
+   r.read.push(read.ms);r.good++;line.push('读 '+read.ms,'一致');
+  }catch(e){r.error=stage+e.message;line.push(r.error)}
+  try{await request(i,'clear',id);r.clean++}catch(e){r.error='清理'+e.message;line.push(r.error)}
+  notes.push(line.join(' · '));turns++;display();
+  $('status').textContent='已完成 '+(results.reduce((sum,v)=>sum+v.completed,0)+1)+' / 6 轮';r.completed++;
+  if(!r.good&&r.ping==='失败'){turns+=3-n;break}
+ }
+}
+async function start(){
+ $('again').disabled=$('copy').disabled=true;$('raw').hidden=true;$('copy').textContent='复制结果';
+ $('title').textContent='正在连接';$('status').textContent='请保持页面在前台';$('warning').textContent='';
+ turns=0;notes=[];hidden=false;results=lanes.map(()=>({ping:'…',write:[],read:[],good:0,clean:0,completed:0}));display();
+ try{
+  await Promise.all([lane(0),lane(1)]);
+  const ok=results.every(r=>r.good===3&&r.clean===3&&Number.isFinite(r.ping));
+  $('title').textContent=ok?'全部测试通过':results.some(r=>r.good)?'部分测试通过':'未完成读写验证';
+  $('status').textContent='回读一致 '+results.reduce((sum,r)=>sum+r.good,0)+' / 6 轮';
+  $('warning').textContent=hidden?'测试期间页面进入后台，建议重测。':ok?'':results.map((r,i)=>r.error?lanes[i]+'：'+r.error:'').filter(Boolean).join('，');
+  turns=8;display();
+  report=['四季挥羽 · Supabase 新加坡',new Date().toLocaleString(),$('title').textContent,...results.map((r,i)=>lanes[i]+'　首请求 '+r.ping+' ms，写入 '+median(r.write)+' ms，读取 '+median(r.read)+' ms，校验 '+r.good+'/3，清理 '+r.clean+'/3'+(r.edge?'，节点 '+r.edge:'')),$('warning').textContent,...notes].filter(Boolean).join('\n');
+ }catch(e){$('title').textContent='浏览器未完成测试';$('status').textContent='请换用系统浏览器重试';report=$('title').textContent+' '+e.name}
+ finally{$('again').disabled=$('copy').disabled=false}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidden=true});
+$('again').onclick=start;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(report);$('copy').textContent='已复制'}catch{$('raw').hidden=false;$('raw').value=report;$('raw').select()}};
+start();
+</script></body></html>
