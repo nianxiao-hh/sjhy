@@ -1,5 +1,7 @@
-const cacheName='sjhy-shared-'+ '21f32af42e32';
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(cacheName);await c.add(new Request('./',{cache:'reload'}));await self.skipWaiting()})()));
+const cacheName='sjhy-shared-'+ '697b14a37f2c';
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(cacheName);const r=await fetch('./index.html?build=697b14a37f2c',{cache:'no-store'});
+ if(!r.ok||!(await r.clone().text()).includes('v5.0.1</footer>'))throw Error('version mismatch');
+ await c.put('./',r);await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith('sjhy-shared-')&&key!==cacheName)await caches.delete(key);
  await self.clients.claim();
