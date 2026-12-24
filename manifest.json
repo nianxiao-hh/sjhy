@@ -1,0 +1,33 @@
+{
+  "id": "/sjhy/",
+  "name": "四季挥羽",
+  "short_name": "四季挥羽",
+  "lang": "zh-CN",
+  "description": "羽毛球场地费用分摊、打球日历与出勤统计。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#153f32",
+  "background_color": "#ffffff",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./sjhy-07-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "./sjhy-07-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "./sjhy-07-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}
