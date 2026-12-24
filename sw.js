@@ -1,4 +1,4 @@
-const BUILD=50200, DIGEST="4276067728811b58a8f38b23f170631227decef1e98d638003d0faf798882039";
+const BUILD=50201, DIGEST="d555b15331c36ad39142ddb3d8fdca559ef75c8d4778061f84b2606185cc45d5";
 const cacheName="sjhy-shared-v2-"+DIGEST.slice(0,16);
 const scope=self.registration.scope;
 const main=new URL("./",scope).href;
