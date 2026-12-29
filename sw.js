@@ -1,4 +1,4 @@
-const BUILD=50502, DIGEST="84f72407b044ab87682e708257baf5c2d9bdf99308cfe8821b8be5c3f5ad633b";
+const BUILD=50600, DIGEST="c6b28d9d949f9e6200808d14098a40f2fbfa443432f0992534d47aa767faacb1";
 const cacheName="sjhy-shared-v2-"+DIGEST.slice(0,16);
 const scope=self.registration.scope;
 const main=new URL("./",scope).href;
@@ -58,7 +58,7 @@ self.addEventListener("fetch",e=>{
     e.respondWith(caches.open(cacheName).then(async c=>(await c.match(main))||fetch(req,{cache:"no-store"})));
     return;
   }
-  if(!/^(face[0-4]\.png|arena-[0-9a-f]+\.js)$/.test(req.url.slice(scope.length)))return;
+  if(!/^(face[0-4]\.png|sjhy-07-192\.png|(?:arena|guide)-[0-9a-f]+\.js)$/.test(req.url.slice(scope.length)))return;
   e.respondWith(caches.open("sjhy-static-v1").then(async c=>{
     const hit=await c.match(req);
     if(hit)return hit;
